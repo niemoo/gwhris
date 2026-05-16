@@ -1,47 +1,45 @@
 <?php
-
 namespace App\Models;
 
 class UserModel extends BaseModel
 {
-    protected $table            = 'masterkaryawan';
-    protected $primaryKey       = 'nik';
-    protected $useAutoIncrement = false;
-    protected $returnType       = 'array';
-    protected $useSoftDeletes   = false;
-    protected $protectFields    = true;
-    protected $allowedFields    = [
-        'nik', 'idunique', 'nama_lengkap', 'tempat_lahir',
-        'tgl_lahir', 'jkel', 'kode_gol', 'alamatemail', 'password'
+    protected $table         = 'sys_users';
+    protected $primaryKey    = 'id';
+    protected $returnType    = 'array';
+    protected $allowedFields = [
+        'nik', 'username', 'password_hash',
+        'role_id', 'last_login', 'is_active', 'is_protected'
     ];
 
-    protected bool $allowEmptyInserts = false;
-    protected bool $updateOnlyChanged = true;
-
-    protected array $casts = [];
-    protected array $castHandlers = [];
-
-    // Dates
-    protected $useTimestamps = false;
-    protected $dateFormat    = 'datetime';
+    protected $useTimestamps = true;
     protected $createdField  = 'created_at';
     protected $updatedField  = 'updated_at';
-    protected $deletedField  = 'deleted_at';
 
-    // Validation
-    protected $validationRules      = [];
-    protected $validationMessages   = [];
-    protected $skipValidation       = false;
-    protected $cleanValidationRules = true;
+    public function getUserWithRole(string $username): ?array
+    {
+        return $this->select('sys_users.*, sys_roles.role_name, sys_roles.permissions')
+                    ->join('sys_roles', 'sys_roles.id = sys_users.role_id')
+                    ->where('sys_users.username', $username)
+                    ->where('sys_users.is_active', 1)
+                    ->first();
+    }
 
-    // Callbacks
-    protected $allowCallbacks = true;
-    protected $beforeInsert   = [];
-    protected $afterInsert    = [];
-    protected $beforeUpdate   = [];
-    protected $afterUpdate    = [];
-    protected $beforeFind     = [];
-    protected $afterFind      = [];
-    protected $beforeDelete   = [];
-    protected $afterDelete    = [];
+    public function updateLastLogin(int $id): void
+    {
+        $this->update($id, ['last_login' => date('Y-m-d H:i:s')]);
+    }
+
+    public function getByNik(string $nik): ?array
+    {
+        return $this->where('nik', $nik)->first();
+    }
+
+    public function isUsernameTaken(string $username, ?int $excludeId = null): bool
+    {
+        $builder = $this->where('username', $username);
+        if ($excludeId) {
+            $builder = $builder->where('id !=', $excludeId);
+        }
+        return $builder->countAllResults() > 0;
+    }
 }

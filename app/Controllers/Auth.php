@@ -2,58 +2,41 @@
 namespace App\Controllers;
 
 use App\Models\UserModel;
+use App\Models\MenuModel;
 
 class Auth extends BaseController
 {
-    // =========================================================
-    // Halaman Pilih PT
-    // =========================================================
     public function index()
     {
-        // Kalau sudah login, langsung ke dashboard
         if (session()->get('isLoggedIn')) {
             return redirect()->to('/dashboard');
         }
 
         $ptConfig = config('PT');
-        $data = [
-            'ptList' => $ptConfig->list,
-        ];
-
-        return view('auth/select_pt', $data);
+        return view('auth/select_pt', ['ptList' => $ptConfig->list]);
     }
 
-    // =========================================================
-    // Proses Pilih PT (POST)
-    // =========================================================
     public function selectPT()
     {
         $selectedPT = $this->request->getPost('pt');
         $ptConfig   = config('PT');
 
-        // Validasi PT yang dipilih valid
         if (!array_key_exists($selectedPT, $ptConfig->list)) {
             return redirect()->to('/')->with('error', 'PT tidak valid.');
         }
 
-        // Simpan PT yang dipilih ke session sementara
         session()->set('selected_pt_temp', $selectedPT);
         session()->set('selected_pt_name', $ptConfig->list[$selectedPT]['name']);
 
         return redirect()->to('/login');
     }
 
-    // =========================================================
-    // Halaman Login
-    // =========================================================
     public function login()
     {
-        // Kalau sudah login, langsung ke dashboard
         if (session()->get('isLoggedIn')) {
             return redirect()->to('/dashboard');
         }
 
-        // Kalau belum pilih PT, balik ke halaman pilih PT
         if (!session()->get('selected_pt_temp')) {
             return redirect()->to('/')->with('error', 'Silakan pilih PT terlebih dahulu.');
         }
@@ -61,36 +44,45 @@ class Auth extends BaseController
         return view('auth/login');
     }
 
-    // =========================================================
-    // Proses Login (POST)
-    // =========================================================
     public function attemptLogin()
     {
-        $email    = $this->request->getPost('email');
-        $password = $this->request->getPost('password');
-
-        // Set active_pt dari session sementara agar BaseModel bisa konek
+        $username   = $this->request->getPost('username');
+        $password   = $this->request->getPost('password');
         $selectedPT = session()->get('selected_pt_temp');
+
+        // Set active_pt sementara agar BaseModel konek ke DB yang benar
         session()->set('active_pt', $selectedPT);
 
         $userModel = new UserModel();
-        $user      = $userModel->where('alamatemail', $email)->first();
+        $user      = $userModel->getUserWithRole($username);
 
-        // Cek user ada dan password cocok
-        if (!$user || !password_verify($password, $user['password'])) {
+        if (!$user || !password_verify($password, $user['password_hash'])) {
             session()->remove('active_pt');
-            return redirect()->to('/login')->with('error', 'Email atau password salah.');
+            return redirect()->to('/login')->with('error', 'Username atau password salah.');
         }
 
-        // Set session login
+        // Decode permissions dari JSON
+        $permissions = json_decode($user['permissions'], true) ?? [];
+
+        // Ambil menu yang bisa diakses
+        $menuModel     = new MenuModel();
+        $accessibleMenus = $menuModel->getAccessibleMenus($permissions);
+
+        // Set semua session
         session()->set([
-            'isLoggedIn'       => true,
-            'active_pt'        => $selectedPT,
-            'active_pt_name'   => session()->get('selected_pt_name'),
-            'user_nik'         => $user['nik'],
-            'user_nama'        => $user['nama_lengkap'],
-            'user_email'       => $user['alamatemail'],
+            'isLoggedIn'     => true,
+            'active_pt'      => $selectedPT,
+            'active_pt_name' => session()->get('selected_pt_name'),
+            'user_id'        => $user['id'],
+            'user_nik'       => $user['nik'],
+            'user_nama'      => $user['username'],
+            'user_role'      => $user['role_name'],
+            'permissions'    => $permissions,
+            'menus'          => array_values($accessibleMenus),
         ]);
+
+        // Update last login
+        $userModel->updateLastLogin($user['id']);
 
         // Hapus session sementara
         session()->remove('selected_pt_temp');
@@ -99,9 +91,6 @@ class Auth extends BaseController
         return redirect()->to('/dashboard');
     }
 
-    // =========================================================
-    // Logout
-    // =========================================================
     public function logout()
     {
         session()->destroy();
